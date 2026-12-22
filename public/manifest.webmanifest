@@ -1,0 +1,11 @@
+{
+  "name": "Groscan",
+  "short_name": "Groscan",
+  "description": "Scan boodschappen thuis en zet ze op je AH-lijst",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f766e",
+  "theme_color": "#0f766e",
+  "lang": "nl",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

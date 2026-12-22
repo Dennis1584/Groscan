@@ -1,0 +1,9 @@
+{
+  "name": "groscan",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Scan boodschappen met je telefoon en zet ze op je Albert Heijn-lijst",
+  "scripts": { "start": "node src/server.mjs" },
+  "engines": { "node": ">=20" }
+}
