@@ -111,6 +111,7 @@ dialog ol{padding-left:20px}
       <div class="frame" hidden id="frame"></div><div class="laser" hidden id="laser"></div>
       <button class="start" id="startBtn" type="button"><b>▦</b>Tik om te scannen</button>
     </div>
+    <div id="result"></div>
     <div class="lbl">Na scannen:</div>
     <div class="seg" id="modeSeg">
       <button data-mode="list" type="button">Op lijst</button>
@@ -123,7 +124,6 @@ dialog ol{padding-left:20px}
       <input type="search" id="manual" placeholder="Barcode of productnaam typen" enterkeyhint="search">
       <button class="btn ghost" id="manualBtn" type="button">Zoek</button>
     </div>
-    <div id="result"></div>
     <h2><span>Laatst gescand</span><button class="btn ghost small" id="clearHist" type="button">Wissen</button></h2>
     <ul class="list" id="hist"></ul>
   </section>
@@ -519,33 +519,64 @@ function validEan(c) {
 async function onCode(code) {
   const now = Date.now();
   if (busy || pickResolve || !validEan(code)) return;
-  if (code === lastCode && now - lastAt < 4000) return;
+  // Zolang hetzelfde product in beeld blijft, telt het één keer.
+  if (code === lastCode && now - lastAt < 4000) { lastAt = now; return; }
   lastCode = code; lastAt = now; busy = true;
   if (navigator.vibrate) navigator.vibrate(60);
   beep(); $('cam').classList.add('flash'); setTimeout(() => $('cam').classList.remove('flash'), 300);
-  try { await lookupEan(code); } finally { setTimeout(() => busy = false, 1200); }
+  try { await lookupEan(code); } finally { lastAt = Date.now(); setTimeout(() => busy = false, 1200); }
+}
+// Geeft een functie die één camerabeeld leest en de barcode teruggeeft, of null.
+async function makeReader() {
+  const native = window.BarcodeDetector && (await BarcodeDetector.getSupportedFormats()).includes('ean_13');
+  if (native) {
+    const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+    return async video => { const r = await det.detect(video); return r[0] ? r[0].rawValue : null; };
+  }
+  const Z = window.ZXing; if (!Z) throw new Error('scanner niet geladen');
+  const reader = new Z.MultiFormatReader();
+  reader.setHints(new Map([
+    [Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E]],
+    [Z.DecodeHintType.TRY_HARDER, true],
+  ]));
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+  return async video => {
+    // Alleen het zichtbare deel van het beeld (object-fit: cover in een vak van 4:3).
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const w = Math.min(vw, Math.round(vh * 4 / 3)), h = Math.min(vh, Math.round(vw * 3 / 4));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    ctx.drawImage(video, (vw - w) / 2, (vh - h) / 2, w, h, 0, 0, w, h);
+    // Niet BrowserMultiFormatReader.decodeFromConstraints gebruiken: die keert om en om beelden om naar negatief,
+    // en samen met TRY_HARDER is dat elk rechtop beeld. Een gewone barcode wordt dan nooit gelezen.
+    const source = new Z.HTMLCanvasElementLuminanceSource(canvas);
+    try { return reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(source))).getText(); } catch { return null; }
+  };
 }
 async function startScan() {
   const video = $('video');
-  $('startBtn').hidden = true; $('frame').hidden = false; $('laser').hidden = false;
+  const scanning = on => { $('startBtn').hidden = on; $('frame').hidden = !on; $('laser').hidden = !on; };
+  let stream = null;
+  scanning(true);
   try {
-    const native = window.BarcodeDetector && (await BarcodeDetector.getSupportedFormats()).includes('ean_13');
-    if (native) {
-      const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
-      video.srcObject = stream; await video.play();
-      const loop = async () => { if (video.readyState >= 2 && !document.hidden) { try { const r = await det.detect(video); if (r[0]) onCode(r[0].rawValue); } catch {} } setTimeout(loop, 180); };
-      loop();
-    } else {
-      const Z = window.ZXing; if (!Z) throw new Error('scanner niet geladen');
-      const hints = new Map();
-      hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E]);
-      hints.set(Z.DecodeHintType.TRY_HARDER, true);
-      const reader = new Z.BrowserMultiFormatReader(hints, 200);
-      await reader.decodeFromConstraints({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false }, video, res => { if (res) onCode(res.getText()); });
-    }
+    const read = await makeReader();
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    video.srcObject = stream; await video.play();
+    let active = true, seen = null;
+    // iOS kan de camera stoppen, bijvoorbeeld na een telefoontje: laat de startknop dan weer zien.
+    stream.getVideoTracks()[0].addEventListener('ended', () => { active = false; scanning(false); $('startBtn').innerHTML = '<b>▦</b>Tik om te scannen'; });
+    const loop = async () => {
+      if (!active) return;
+      if (video.readyState >= 2 && !document.hidden && !busy) {
+        const code = await read(video).catch(() => null);
+        // Pas doorgaan als twee gelezen beelden hetzelfde zeggen: één beeld kan een verkeerd cijfer geven.
+        if (code) { if (code === seen) onCode(code); seen = code; }
+      }
+      setTimeout(loop, 120);
+    };
+    loop();
   } catch (e) {
-    $('startBtn').hidden = false; $('frame').hidden = true; $('laser').hidden = true;
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    scanning(false);
     $('startBtn').innerHTML = '<b>⚠︎</b>Camera niet beschikbaar. Geef toestemming en tik opnieuw.';
   }
 }
