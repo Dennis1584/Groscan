@@ -35,7 +35,7 @@ export async function handleApi(request, env = {}) {
       if (p === '/api/auth/refresh' && request.method === 'POST') return await authRefresh(await request.json());
       if (p === '/api/list' && request.method === 'GET') return await getList(bearer(request));
       if (p === '/api/list/change' && request.method === 'POST') return await changeList(bearer(request), await request.json());
-      if (p === '/api/receipts' && request.method === 'GET') return await receipts(bearer(request));
+      if (p === '/api/receipts' && request.method === 'GET') return await receipts(bearer(request), Number(url.searchParams.get('offset')) || 0);
       if (p.startsWith('/api/receipts/') && request.method === 'GET') return await receipt(bearer(request), decodeURIComponent(p.slice(14)));
       return json({ error: 'not_found' }, 404);
     } catch (e) {
@@ -139,12 +139,15 @@ async function search(q) {
 
 // ---------- login ----------
 async function authCode(body) {
-  let code = String((body && body.code) || '').trim();
-  const m = code.match(/[?&]code=([^&#\s]+)/);
-  if (m) code = decodeURIComponent(m[1]);
-  if (!code) return json({ error: 'no_code' }, 400);
+  // Mag de kale code zijn, de appie://-link, of de hele regel uit de Chrome-console.
+  const text = String((body && body.code) || '').trim();
+  const m = text.match(/[?&]code=([^&#\s'"<>]+)/);
+  let code = m ? m[1] : text;
+  try { code = decodeURIComponent(code); } catch { /* al leesbaar */ }
+  if (!/^[\w.~+/=-]{6,2000}$/.test(code)) return json({ error: 'no_code' }, 400);
   const r = await ah('/mobile-auth/v1/auth/token', { method: 'POST', body: { clientId: CLIENT_ID, code } });
-  if (!r.ok) return json({ error: 'login_failed', status: r.status, detail: r.data }, 400);
+  if (r.status >= 400 && r.status < 500 && r.status !== 403 && r.status !== 429) return json({ error: 'code_expired', status: r.status }, 400);
+  if (!r.ok || !r.data || !r.data.access_token) return json({ error: 'ah_unavailable', status: r.status }, 502);
   return json(tokenOut(r.data));
 }
 async function authRefresh(body) {
@@ -224,7 +227,9 @@ async function gql(token, query, variables) {
   const r = await ah('/graphql', { method: 'POST', token, body: { query, variables } });
   if (r.status === 401) return { status: 401 };
   const errors = r.data && r.data.errors;
-  if (!r.ok || errors) return { status: r.status || 502, errors: errors || r.data };
+  // AH geeft soms een deel van de gegevens samen met een foutmelding: gebruik dan wat er wel is.
+  const usable = r.data && r.data.data && Object.values(r.data.data).some(v => v != null);
+  if (!r.ok || !usable) return { status: r.ok ? 502 : r.status, errors: errors || r.data };
   return { status: 200, data: r.data.data };
 }
 const num = v => {
@@ -234,16 +239,18 @@ const num = v => {
   return Number.isFinite(n) ? n : null;
 };
 
-async function receipts(token) {
+const PAGE = 50;
+async function receipts(token, offset) {
   if (!token) return json({ error: 'not_logged_in' }, 401);
   const g = await gql(token,
     'query FetchPosReceipts($offset: Int!, $limit: Int!) { posReceiptsPage(pagination: {offset: $offset, limit: $limit}) { posReceipts { id dateTime totalAmount { amount } } } }',
-    { offset: 0, limit: 50 });
+    { offset: Math.max(0, Math.floor(offset)), limit: PAGE });
   if (g.status === 401) return json({ error: 'not_logged_in' }, 401);
   if (g.status === 200 && g.data && g.data.posReceiptsPage) {
     const list = (g.data.posReceiptsPage.posReceipts || []).map(r => ({ id: String(r.id), date: r.dateTime || null, total: num(r.totalAmount) }));
-    return json({ source: 'graphql', receipts: list });
+    return json({ source: 'graphql', receipts: list, hasMore: list.length === PAGE });
   }
+  if (offset > 0) return json({ error: 'receipts_failed', status: g.status }, 502);
   const r = await ah('/mobile-services/v1/receipts', { token });
   if (r.status === 401) return json({ error: 'not_logged_in' }, 401);
   if (r.ok && Array.isArray(r.data)) {
@@ -255,16 +262,40 @@ async function receipts(token) {
 // Regels die geen product zijn (statiegeld, tasjes, kortingen) laten we weg.
 const SKIP = /^(statiegeld|emballage|bonus|korting|subtotaal|totaal|tas|draagtas|zegel|koopzegel|pinnen|betaald|airmiles|wisselgeld)\b/i;
 
+// Een bonregel heeft een kassanummer. AH kan dat omzetten naar het product in de webshop (-1 = onbekend).
+// Lukt dit niet, dan blijft gewoon de afgekorte naam van de bon staan.
+async function addProducts(token, lines) {
+  const ids = [...new Set(lines.map(l => Number(l.posId)).filter(n => Number.isInteger(n) && n > 0 && n < 2 ** 31))].slice(0, 150);
+  if (!ids.length) return;
+  try {
+    const g = await gql(token, 'query Convert { ' + ids.map((n, i) => `p${i}: productConvertId(sourceId: ${n})`).join(' ') + ' }', {});
+    if (g.status !== 200) return;
+    const webshop = new Map();
+    ids.forEach((n, i) => { const v = g.data['p' + i]; if (Number.isInteger(v) && v > 0) webshop.set(n, v); });
+    const wanted = [...new Set(webshop.values())];
+    if (!wanted.length) return;
+    const found = new Map();
+    for (let i = 0; i < wanted.length; i += 40) {
+      const r = await ah('/mobile-services/product/search/v2/products?' + wanted.slice(i, i + 40).map(n => 'ids=' + n).join('&') + '&sortOn=INPUT_PRODUCT_IDS', { token });
+      if (r.ok && Array.isArray(r.data)) r.data.forEach(p => { if (p && p.webshopId) found.set(p.webshopId, slim(p)); });
+    }
+    for (const l of lines) { const p = found.get(webshop.get(Number(l.posId))); if (p) l.product = { id: p.id, title: p.title, image: p.image, unit: p.unit }; }
+  } catch { /* namen van de bon volstaan */ }
+}
+
 async function receipt(token, id) {
   if (!token) return json({ error: 'not_logged_in' }, 401);
   if (!/^[\w-]{1,80}$/.test(id)) return json({ error: 'bad_id' }, 400);
   const g = await gql(token,
-    'query FetchReceipt($id: String!) { posReceiptDetails(id: $id) { id products { id quantity name price { amount } amount { amount } } } }',
+    'query FetchReceipt($id: String!) { posReceiptDetails(id: $id) { id products { id quantity name price { amount } amount { amount } } discounts { name amount { amount } } payments { method amount { amount } } } }',
     { id });
   if (g.status === 401) return json({ error: 'not_logged_in' }, 401);
-  let lines = null;
+  let lines = null, discounts = [], total = null;
   if (g.status === 200 && g.data && g.data.posReceiptDetails) {
     lines = (g.data.posReceiptDetails.products || []).map(p => ({ posId: p.id != null ? String(p.id) : null, name: String(p.name || '').trim(), quantity: num(p.quantity) || 1, amount: num(p.amount) }));
+    discounts = (g.data.posReceiptDetails.discounts || []).map(d => ({ name: String(d.name || 'Korting').trim(), amount: Math.abs(num(d.amount) || 0) })).filter(d => d.amount);
+    const paid = g.data.posReceiptDetails.payments || [];
+    if (paid.length) total = Math.round(paid.reduce((t, x) => t + (num(x.amount) || 0), 0) * 100) / 100;
   } else {
     const r = await ah('/mobile-services/v2/receipts/' + encodeURIComponent(id), { token });
     if (r.status === 401) return json({ error: 'not_logged_in' }, 401);
@@ -276,5 +307,6 @@ async function receipt(token, id) {
   lines = lines.filter(l => l.name && !SKIP.test(l.name) && !(l.amount != null && l.amount < 0));
   // Gewichtsartikels hebben een kommagetal als hoeveelheid: tel die als 1 stuk.
   lines.forEach(l => { if (!Number.isInteger(l.quantity) || l.quantity <= 0) l.quantity = 1; });
-  return json({ id, lines });
+  await addProducts(token, lines);
+  return json({ id, lines, discounts, total });
 }
