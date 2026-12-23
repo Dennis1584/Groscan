@@ -7,7 +7,7 @@ Scan boodschappen thuis met je telefoon, houd je voorraad bij en vul je boodscha
 - **Scannen**: live barcodescan in de browser. Kies wat er gebeurt: *Op lijst*, *In voorraad* of *Is op*.
 - **Winkel kiezen**: Albert Heijn zet het direct op je echte AH-lijst. Jumbo, Lidl, Aldi, Plus, Dirk, Picnic en Overig krijgen een eigen lijst in de app (afvinken, delen via WhatsApp/kopiëren).
 - **Voorraad**: + en − per product. Is iets op, dan zet de app het (als je dat aanzet) op de lijst van de winkel waar je het kocht.
-- **Bonnetjes**: haalt je kassabonnen uit je AH-account. Eén tik zet de producten in je voorraad (statiegeld, tasjes en kortingen worden overgeslagen). Bon-regels zijn afgekort ("AH HALFV MELK"), dus de eerste keer dat zo'n product op je AH-lijst moet, kies je het juiste AH-product; dat wordt onthouden.
+- **Bonnetjes**: haalt je kassabonnen uit je AH-account. Eén tik zet de producten in je voorraad (statiegeld, tasjes en kortingen worden overgeslagen). Je ziet per bon de producten, kortingen en het totaal. Afgekorte bon-regels ("AH HALFV MELK") worden waar mogelijk omgezet naar het echte AH-product; lukt dat niet, dan kies je het juiste product zodra het op je AH-lijst moet.
 - **Afgevinkt → naar voorraad**: wat je bij een andere winkel kocht, gaat met één knop je voorraad in.
 - Barcode onbekend bij AH? Dan zoekt de app de naam op bij Open Food Facts.
 - Installeerbaar op je beginscherm (PWA). Meerdere telefoons delen dezelfde voorraad via een QR-code (⚙︎ → Toon QR-code).
@@ -39,11 +39,13 @@ docker run -p 3000:3000 -v groscan-data:/data groscan
 
 ## Koppelen met AH (eenmalig)
 
-1. Open de app op je computer in Chrome, tik ⚙︎ en volg de stappen (DevTools → Network → `login-exit`, kopieer de `appie://login-exit?code=…` link en plak die).
-2. Tik **Toon QR-code** en scan die met je telefoon. De telefoon krijgt je voorraad en de AH-koppeling.
+1. Open de app op je computer in Chrome of Edge, klik ⚙︎ en open van daaruit de AH-inlogpagina.
+2. Open op die pagina de Console (Mac: ⌥⌘J, Windows: Ctrl+Shift+J) en log in.
+3. Kopieer de rode regel `Failed to launch 'appie://login-exit?code=…'` en klik in Groscan op **Plak en koppel**.
+4. Op je telefoon: zet Groscan eerst op je beginscherm en open hem daar. Klik op de computer op **Toon QR-code** en scan die in Groscan via ⚙︎ → **Scan QR-code**. De AH-koppeling verhuist dan naar je telefoon.
 
 ## Bekende beperkingen
 
 - Als je een bezorgbestelling open hebt staan, kan AH nieuwe lijst-items in die bestelling zetten.
 - Afvinken op de AH-lijst doe je in de AH-app.
-- Een gescand product en dezelfde regel van een bon zijn twee aparte regels in je voorraad, tot je de bon-regel aan het AH-product koppelt.
+- Herkent AH een bon-regel niet, dan zijn het gescande product en die regel twee aparte regels in je voorraad, tot je ze koppelt.

@@ -94,6 +94,18 @@ dialog ol{padding-left:20px}
 .qr svg{width:220px;height:220px;background:#fff;padding:8px;border-radius:12px}
 .toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:12px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;z-index:9}
 .toast.show{opacity:.95}
+.steps{list-style:none;padding:0!important;margin:12px 0;counter-reset:s}
+.steps>li{counter-increment:s;position:relative;padding:0 0 18px 42px}
+.steps>li::before{content:counter(s);position:absolute;left:0;top:-2px;width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:700;display:flex;align-items:center;justify-content:center;font-size:15px}
+.steps>li:not(:last-child)::after{content:"";position:absolute;left:13px;top:30px;bottom:4px;width:2px;background:var(--line)}
+.steps b.h{display:block;margin-bottom:4px}
+.steps .btn{display:inline-block;margin-top:8px;text-decoration:none}
+kbd{font:600 13px/1 ui-monospace,Menlo,monospace;background:var(--chip);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:3px 7px;white-space:nowrap}
+.console{font:12px/1.5 ui-monospace,Menlo,monospace;background:#2b1a1a;color:#ff9b9b;border-left:3px solid #f87171;border-radius:6px;padding:8px 10px;margin-top:8px;overflow-wrap:anywhere}
+dialog details{margin-top:12px;font-size:14px}
+dialog summary{cursor:pointer;color:var(--accent);padding:4px 0}
+#qrVideo{width:100%;border-radius:14px;background:#000;margin-top:10px}
+.rcsum{display:flex;justify-content:space-between;padding:6px 0;font-size:15px}
 .sync{font-size:12px;color:var(--muted);font-weight:400}
 </style>
 </head>
@@ -154,9 +166,16 @@ dialog ol{padding-left:20px}
   </section>
 
   <section id="tab-receipts" hidden>
-    <p class="note" style="margin-top:4px">Je kassabonnen uit je AH-account. Zet wat je kocht in één tik in je voorraad.</p>
-    <div class="row" style="margin-top:4px"><button class="btn" id="loadReceipts" type="button">Bonnetjes ophalen</button></div>
-    <ul class="list" id="receiptList" style="margin-top:8px"></ul>
+    <div class="card" id="rcConnect">
+      <b>Koppel eerst je AH-account</b>
+      <p class="note">Daarna staan hier vanzelf je kassabonnen van Albert Heijn, met wat je kocht en wat het kostte. Voorwaarde is dat je Bonuskaart aan je AH-account hangt en je die bij de kassa scant.</p>
+      <button class="btn" id="rcConnectBtn" type="button">AH koppelen</button>
+    </div>
+    <div id="rcWrap" hidden>
+      <h2 style="margin-top:4px"><span id="rcCount">Bonnetjes</span><button class="btn ghost small" id="loadReceipts" type="button">Vernieuwen</button></h2>
+      <ul class="list" id="receiptList"></ul>
+      <div class="row"><button class="btn ghost" id="moreReceipts" type="button" hidden>Oudere bonnetjes laden</button></div>
+    </div>
   </section>
 </main>
 
@@ -171,6 +190,7 @@ dialog ol{padding-left:20px}
   <h3 id="rcTitle">Bon</h3>
   <p class="note">Vink uit wat niet in je voorraad hoort.</p>
   <ul class="list" id="rcLines"></ul>
+  <div id="rcTotals"></div>
   <div class="row"><button class="btn" id="rcImport" type="button">In voorraad zetten</button><button class="btn ghost" id="rcClose" type="button">Sluiten</button></div>
 </div></dialog>
 
@@ -183,22 +203,45 @@ dialog ol{padding-left:20px}
 </div></dialog>
 
 <dialog id="settings"><div class="in">
-  <h3>Koppelen met Albert Heijn</h3>
-  <div id="loggedOut">
-    <p>Eenmalig instellen. Doe dit het makkelijkst <b>op je computer in Chrome</b>.</p>
-    <ol>
-      <li>Druk op <b>F12</b> (Mac: ⌥⌘I), ga naar tab <b>Network</b> en zet <b>Preserve log</b> aan.</li>
-      <li><a id="loginLink" href="#" target="_blank" rel="noopener">Open de AH-inlogpagina</a> en log in.</li>
-      <li>Na inloggen lijkt er niets te gebeuren. Typ <b>login-exit</b> in het filterveld van Network, klik de regel aan en kopieer de waarde achter <b>location</b> (begint met <code>appie://login-exit?code=</code>).</li>
-      <li>Plak hem hieronder, binnen een minuut.</li>
-    </ol>
-    <div class="row"><input type="text" id="codeIn" placeholder="appie://login-exit?code=…" autocomplete="off"><button class="btn" id="codeBtn" type="button">Koppel</button></div>
+  <h3>Albert Heijn koppelen</h3>
+  <div id="loggedIn" hidden>
+    <p class="status ok" id="linkedMsg">✓ Dit apparaat is gekoppeld met je AH-account.</p>
+    <div class="actions"><button class="btn small" id="toReceipts" type="button">Bekijk mijn bonnetjes</button><button class="btn ghost small" id="logout" type="button">Ontkoppelen</button></div>
   </div>
-  <div id="loggedIn" hidden><p class="status ok">✓ Gekoppeld met je AH-account.</p></div>
-  <h3 style="margin-top:20px">Telefoon koppelen</h3>
-  <p>Scan deze QR-code met de camera van je telefoon. De telefoon krijgt dan je voorraad, lijsten en je AH-koppeling. Deze computer geeft de AH-koppeling daarbij af.</p>
-  <div class="qr" id="qr"></div>
-  <div class="row"><button class="btn ghost" id="showQr" type="button">Toon QR-code</button><button class="btn ghost" id="logout" type="button">AH ontkoppelen</button></div>
+  <div id="loggedOut">
+    <div id="phoneHelp" hidden>
+      <p>Koppelen begint op een computer. Daarna neemt je telefoon het over met een QR-code.</p>
+      <ol class="steps">
+        <li><b class="h">Zet Groscan op je beginscherm</b>Tik in Safari op Deel en dan <b>Zet op beginscherm</b>. Open Groscan daarna vanaf je beginscherm en ga hier verder.</li>
+        <li><b class="h">Open op je computer in Chrome</b><span class="host"></span>, klik op ⚙︎ en volg daar de stappen. Klik als laatste op <b>Toon QR-code</b>.</li>
+        <li><b class="h">Scan de QR-code</b>Richt je telefoon op het scherm van je computer.<br><button class="btn" id="scanQr" type="button">Scan QR-code</button>
+          <video id="qrVideo" playsinline muted hidden></video><div class="status err" id="qrMsg"></div></li>
+      </ol>
+    </div>
+    <details id="pcSteps"><summary>Stappen voor op de computer</summary>
+      <p>Duurt ongeveer een minuut en hoeft maar één keer. Gebruik <b>Chrome</b> of <b>Edge</b>, niet Safari.</p>
+      <ol class="steps">
+        <li><b class="h">Open de inlogpagina van AH</b>Log nog niet in.<br><a class="btn" id="loginLink" href="#" target="_blank" rel="noopener">Open AH-inlogpagina</a></li>
+        <li><b class="h">Druk daar op <span id="consoleKeys"></span></b>Er gaat een paneel open met het tabblad <b>Console</b>. Laat dat open staan.</li>
+        <li><b class="h">Log in bij AH</b>Daarna lijkt er niets te gebeuren. Dat klopt. In het paneel verschijnt een rode regel zoals deze:
+          <div class="console">Failed to launch 'appie://login-exit?code=…' because the scheme does not have a registered handler.</div></li>
+        <li><b class="h">Kopieer die rode regel en kom hier terug</b>De hele regel mag, Groscan haalt de code er zelf uit. Doe dit meteen, want de code verloopt snel.<br><button class="btn" id="pasteBtn" type="button">Plak en koppel</button>
+          <div class="row"><input type="text" id="codeIn" placeholder="Of plak de regel hier" autocomplete="off" aria-label="Regel uit de console"><button class="btn ghost" id="codeBtn" type="button">Koppel</button></div>
+          <div class="status err" id="codeMsg" role="status"></div></li>
+      </ol>
+      <details><summary>Ik zie geen rode regel</summary>
+        <p>Klik in het paneel op <b>Network</b>, zet <b>Preserve log</b> aan en log opnieuw in. Typ <b>login-exit</b> in het filterveld, klik de regel aan en kopieer de waarde achter <b>Location</b>.</p>
+        <p>Vraagt je computer om de AH-app te openen? Klik dan op Annuleren.</p>
+      </details>
+    </details>
+    <p class="note">Je logt in bij AH zelf. Groscan ziet je wachtwoord nooit. De code is een sleutel tot je AH-account: plak hem alleen hier en stuur hem naar niemand.</p>
+  </div>
+  <div id="qrSection">
+    <h3 style="margin-top:20px">Doorzetten naar je telefoon</h3>
+    <p id="qrIntro"></p>
+    <div class="qr" id="qr"></div>
+    <div class="row"><button class="btn ghost" id="showQr" type="button">Toon QR-code</button><button class="btn ghost" id="keepHere" type="button" hidden>Toch op deze computer houden</button></div>
+  </div>
   <h3 style="margin-top:20px">Toegangscode</h3>
   <p class="note">Alleen nodig als op de server een APP_KEY is ingesteld.</p>
   <div class="row"><input type="password" id="appKey" placeholder="Toegangscode (optioneel)"></div>
@@ -288,6 +331,8 @@ async function pull() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { pull(); if (auth && listStore === 'ah') loadAhList(); } });
 
 // ---------- AH-login ----------
+const IS_PHONE = /iPhone|iPad|Android/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
+let receiptsCache = [], receiptsMore = false, rcLines = [], rcId = null;
 let auth = ls.get('auth', null);
 let refreshing = null;
 function setAuth(d) {
@@ -298,10 +343,12 @@ function setAuth(d) {
 async function token(force) {
   if (!auth) return null;
   if (!force && auth.access && auth.exp > Date.now() + 60000) return auth.access;
+  // Na het tonen van de QR-code hoort de sleutel bij de telefoon. Hem hier vernieuwen zou de telefoon ontkoppelen.
+  if (auth.lent) { setAuth(null); toast('Je AH-koppeling staat nu op je telefoon.'); return null; }
   if (!refreshing) refreshing = (async () => {
     const r = await api('/api/auth/refresh', { method: 'POST', body: JSON.stringify({ refreshToken: auth.refresh }) });
     if (r.ok && r.data && r.data.accessToken) setAuth(r.data);
-    else if (r.status) { setAuth(null); toast('AH-koppeling verlopen. Koppel opnieuw via ⚙︎.'); }
+    else if (r.status === 401) { setAuth(null); toast('AH-koppeling verlopen. Koppel opnieuw via ⚙︎.'); }
   })().finally(() => { refreshing = null; });
   await refreshing;
   return auth && auth.access;
@@ -317,39 +364,98 @@ function renderAuth() {
   const on = !!auth;
   $('loginPill').textContent = on ? 'AH gekoppeld' : 'AH niet gekoppeld';
   $('loginPill').classList.toggle('on', on);
-  $('loggedIn').hidden = !on; $('loggedOut').hidden = on; $('logout').hidden = !on;
+  $('loggedIn').hidden = !on; $('loggedOut').hidden = on;
+  $('rcConnect').hidden = on; $('rcWrap').hidden = !on;
+  $('qrSection').hidden = IS_PHONE && !on;
+  $('qrIntro').textContent = on ? 'Scan de QR-code in Groscan op je telefoon. Je telefoon krijgt dan je voorraad, lijsten en AH-koppeling. AH staat de koppeling maar op één apparaat toe, dus hier stopt die daarna.' : 'Je telefoon krijgt je voorraad en lijsten. Koppel eerst AH hierboven als je ook je AH-lijst en bonnetjes op je telefoon wilt.';
+  $('keepHere').hidden = !(on && auth.lent);
+  if (!on) receiptsCache = [];
   if (on) loadAhList(); else $('ahList').innerHTML = '<li class="empty">Koppel je AH-account (⚙︎) om je AH-lijst te zien.</li>';
 }
-(function importFromHash() {
-  const h = new URLSearchParams(location.hash.slice(1));
-  if (!h.get('rt') && !h.get('hh')) return;
-  history.replaceState(null, '', location.pathname);
-  if (/^[a-f0-9]{32,64}$/.test(h.get('hh') || '')) { ls.set('hh', h.get('hh')); S = EMPTY(); rev = -1; dirty = false; queue = []; saveLocal(); }
-  if (h.get('rt')) { auth = { access: null, exp: 0, refresh: h.get('rt') }; ls.set('auth', auth); token(true).then(t => toast(t ? 'Telefoon gekoppeld ✓' : 'AH-koppeling mislukt, koppel opnieuw via ⚙︎')); }
-  else toast('Telefoon gekoppeld ✓');
-})();
+function importLink(hash) {
+  const h = new URLSearchParams(hash.replace(/^#/, ''));
+  const hh = /^[a-f0-9]{32,64}$/.test(h.get('hh') || '') ? h.get('hh') : null, rt = h.get('rt');
+  if (!hh && !rt) return false;
+  if (hh && hh !== ls.get('hh', null)) { ls.set('hh', hh); S = EMPTY(); rev = -1; dirty = false; queue = []; saveLocal(); }
+  if (rt) { auth = { access: null, exp: 0, refresh: rt }; ls.set('auth', auth); token(true).then(t => { toast(t ? 'Telefoon gekoppeld ✓' : 'AH-koppeling mislukt. Toon een nieuwe QR-code.'); if (t) afterLink(); }); }
+  else toast('Voorraad en lijsten gekoppeld ✓');
+  return true;
+}
+if (importLink(location.hash)) history.replaceState(null, '', location.pathname);
+
 $('loginLink').href = LOGIN_URL;
-$('codeBtn').onclick = async () => {
-  const code = $('codeIn').value.trim(); if (!code) return;
-  $('codeBtn').disabled = true;
-  const r = await api('/api/auth/code', { method: 'POST', body: JSON.stringify({ code }) });
-  $('codeBtn').disabled = false;
-  if (r.ok && r.data.accessToken) { setAuth(r.data); $('codeIn').value = ''; toast('Gekoppeld ✓'); flushPending(); }
-  else toast('Koppelen mislukt. Code verlopen? Log opnieuw in en plak snel.');
+$('consoleKeys').innerHTML = /Mac/.test(navigator.platform) ? '<kbd>⌥ Option</kbd> <kbd>⌘ Cmd</kbd> <kbd>J</kbd>' : '<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>J</kbd>';
+document.querySelectorAll('.host').forEach(e => { e.textContent = location.host; });
+$('phoneHelp').hidden = !IS_PHONE; $('pcSteps').open = !IS_PHONE;
+if (!IS_PHONE) $('pcSteps').querySelector('summary').hidden = true;
+
+// Meteen na het koppelen de bonnetjes ophalen, zodat je ziet dat het werkt.
+async function afterLink() {
+  flushPending();
+  $('linkedMsg').textContent = '✓ Gekoppeld. Je bonnetjes worden opgehaald…';
+  const ok = await loadReceipts();
+  $('linkedMsg').textContent = '✓ Gekoppeld met je AH-account. ' + (ok ? (receiptsCache.length ? receiptsCache.length + (receiptsMore ? ' of meer' : '') + ' bonnetjes gevonden.' : 'Er staan nog geen bonnetjes in je AH-account.') : 'De bonnetjes ophalen lukte nog niet, probeer het zo nog eens.');
+}
+const CODE_ERR = {
+  no_code: 'Hier zit geen code in. Kopieer de rode regel waarin appie://login-exit?code= staat.',
+  code_expired: 'AH accepteert deze code niet. Hij is verlopen of al gebruikt. Open de inlogpagina opnieuw (stap 1) en kopieer de nieuwe rode regel.',
+  ah_unavailable: 'AH geeft nu geen antwoord. Probeer het over een paar minuten opnieuw.',
+  app_key: 'Vul eerst onderaan de toegangscode in.',
 };
+let linking = false;
+async function link(text) {
+  if (linking) return;
+  const msg = $('codeMsg');
+  if (!/code=[^&#\s'"]{6,}/.test(text) && !/^[\w.~-]{16,}$/.test(text.trim())) { msg.textContent = CODE_ERR.no_code; return; }
+  linking = true; $('codeBtn').disabled = $('pasteBtn').disabled = true; msg.textContent = '';
+  const r = await api('/api/auth/code', { method: 'POST', body: JSON.stringify({ code: text }) });
+  linking = false; $('codeBtn').disabled = $('pasteBtn').disabled = false; $('codeIn').value = '';
+  if (r.ok && r.data && r.data.accessToken) { setAuth(r.data); $('loggedIn').scrollIntoView({ block: 'nearest' }); afterLink(); }
+  else msg.textContent = (r.data && CODE_ERR[r.data.error]) || (r.status === 0 ? 'Geen verbinding met Groscan.' : 'Koppelen mislukt. Probeer het opnieuw vanaf stap 1.');
+}
+$('codeBtn').onclick = () => link($('codeIn').value);
+$('codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') link($('codeIn').value); });
+$('codeIn').addEventListener('paste', () => setTimeout(() => { if (/code=/.test($('codeIn').value)) link($('codeIn').value); }));
+$('pasteBtn').onclick = async () => {
+  let t = null; try { t = await navigator.clipboard.readText(); } catch {}
+  if (t == null) { $('codeMsg').textContent = 'Je browser laat plakken via de knop niet toe. Klik in het veld hieronder en plak zelf.'; $('codeIn').focus(); return; }
+  link(t);
+};
+
+// QR-code van de computer scannen in de app zelf: op een iPhone deelt de app op je beginscherm geen gegevens met Safari.
+let qrReader = null;
+function stopQr() { if (qrReader) { try { qrReader.reset(); } catch {} qrReader = null; } $('qrVideo').hidden = true; $('scanQr').textContent = 'Scan QR-code'; }
+$('scanQr').onclick = async () => {
+  if (qrReader) return stopQr();
+  $('qrMsg').textContent = '';
+  try {
+    const Z = window.ZXing, hints = new Map([[Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.QR_CODE]]]);
+    const reader = qrReader = new Z.BrowserMultiFormatReader(hints, 200);
+    $('qrVideo').hidden = false; $('scanQr').textContent = 'Stop';
+    await reader.decodeFromConstraints({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false }, $('qrVideo'), res => {
+      if (!res || qrReader !== reader) return;
+      let u = null; try { u = new URL(res.getText()); } catch {}
+      if (u && u.origin === location.origin && importLink(u.hash)) { stopQr(); renderAll(); renderAuth(); pull(); }
+      else $('qrMsg').textContent = 'Dit is geen QR-code van Groscan.';
+    });
+  } catch { stopQr(); $('qrMsg').textContent = 'De camera werkt niet. Geef Groscan toestemming voor de camera en probeer opnieuw.'; }
+};
+
 $('showQr').onclick = async () => {
-  if (auth) await token(true);
-  let link = location.origin + '/#hh=' + hhKey();
-  const handsOff = !!auth;
-  if (auth) link += '&rt=' + encodeURIComponent(auth.refresh);
-  if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(link); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
-  else $('qr').textContent = link;
-  // AH-sleutels zijn eenmalig bruikbaar: deze computer geeft de koppeling af aan de telefoon.
-  if (handsOff) { auth = null; ls.del('auth'); $('loginPill').textContent = 'AH doorgegeven'; $('loginPill').classList.remove('on'); }
+  if (auth && !auth.lent) await token(true);
+  let url = location.origin + '/#hh=' + hhKey();
+  if (auth) url += '&rt=' + encodeURIComponent(auth.refresh);
+  if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
+  else $('qr').textContent = url;
+  if (auth) { auth.lent = true; ls.set('auth', auth); $('keepHere').hidden = false; }
 };
-$('logout').onclick = () => setAuth(null);
-$('settingsBtn').onclick = $('loginPill').onclick = () => { $('appKey').value = ls.get('appKey', ''); $('qr').innerHTML = ''; $('settings').showModal(); };
-$('closeSettings').onclick = () => { ls.set('appKey', $('appKey').value.trim()); $('settings').close(); };
+$('keepHere').onclick = () => { if (auth) { delete auth.lent; ls.set('auth', auth); } $('qr').innerHTML = ''; $('keepHere').hidden = true; toast('AH blijft op deze computer gekoppeld'); };
+$('logout').onclick = () => { $('qr').innerHTML = ''; setAuth(null); };
+function openSettings() { $('appKey').value = ls.get('appKey', ''); $('qr').innerHTML = ''; $('codeMsg').textContent = ''; $('settings').showModal(); }
+$('settingsBtn').onclick = $('loginPill').onclick = $('rcConnectBtn').onclick = openSettings;
+$('settings').addEventListener('close', () => { stopQr(); ls.set('appKey', $('appKey').value.trim()); });
+$('closeSettings').onclick = () => $('settings').close();
+$('toReceipts').onclick = () => { $('settings').close(); showTab('receipts'); };
 
 // ---------- AH-lijst ----------
 async function loadAhList() {
@@ -359,7 +465,7 @@ async function loadAhList() {
   const items = (r.data.items || []).filter(i => i.quantity > 0);
   ul.innerHTML = items.length ? items.map(i => '<li' + (i.done ? ' class="done"' : '') + '><span class="qty">' + i.quantity + '×</span><div class="n"><div>' + esc(i.description) + '</div></div></li>').join('') : '<li class="empty">Je AH-lijst is leeg.</li>';
 }
-$('refreshList').onclick = () => auth ? loadAhList() : $('settings').showModal();
+$('refreshList').onclick = () => auth ? loadAhList() : openSettings();
 async function changeOnAH(item, delta) {
   const r = await authed('/api/list/change', { method: 'POST', body: JSON.stringify({ productId: item.id || null, description: item.title, delta }) });
   if (r.ok) { loadAhList(); return { ok: true, quantity: r.data.quantity }; }
@@ -630,35 +736,50 @@ $('shareList').onclick = async () => {
 };
 
 // ---------- bonnetjes ----------
-let receiptsCache = [], rcLines = [], rcId = null;
-async function loadReceipts() {
-  const ul = $('receiptList');
-  if (!auth) { ul.innerHTML = '<li class="empty">Koppel eerst je AH-account via ⚙︎.</li>'; return; }
-  ul.innerHTML = '<li class="empty">Ophalen…</li>';
-  const r = await authed('/api/receipts');
-  if (!r.ok) { ul.innerHTML = '<li class="empty">Bonnetjes ophalen lukte niet' + (r.data && r.data.status ? ' (' + r.data.status + ')' : '') + '. AH verandert dit deel van hun app soms.</li>'; return; }
-  receiptsCache = r.data.receipts || [];
+async function loadReceipts(older) {
+  const ul = $('receiptList'), offset = older === true ? receiptsCache.length : 0;
+  if (!auth) return false;
+  if (!offset) ul.innerHTML = '<li class="empty">Bonnetjes ophalen…</li>';
+  $('moreReceipts').disabled = true;
+  const r = await authed('/api/receipts' + (offset ? '?offset=' + offset : ''));
+  $('moreReceipts').disabled = false;
+  if (!r.ok) {
+    if (offset) { toast('Oudere bonnetjes ophalen lukte niet'); return false; }
+    ul.innerHTML = '<li class="empty">' + (r.status === 0 ? 'Geen verbinding.' : r.status === 401 ? 'De AH-koppeling is verlopen. Koppel opnieuw via ⚙︎.' : 'Bonnetjes ophalen lukte niet' + (r.data && r.data.status ? ' (code ' + esc(r.data.status) + ')' : '') + '. Probeer het later opnieuw.') + '</li>';
+    return false;
+  }
+  const got = r.data.receipts || [];
+  receiptsCache = offset ? receiptsCache.concat(got.filter(x => !receiptsCache.some(y => y.id === x.id))) : got;
+  receiptsMore = !!r.data.hasMore;
   renderReceipts();
+  return true;
 }
 function fmtDate(d) { const x = new Date(d); return isNaN(x) ? (d || '') : x.toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); }
 function renderReceipts() {
+  $('moreReceipts').hidden = !receiptsMore;
+  $('rcCount').textContent = 'Bonnetjes' + (receiptsCache.length ? ' (' + receiptsCache.length + (receiptsMore ? '+' : '') + ')' : '');
   $('receiptList').innerHTML = receiptsCache.length ? receiptsCache.map(r => {
     const done = S.receipts.includes(r.id);
-    return '<li data-id="' + esc(r.id) + '"><div class="ph">🧾</div><div class="n"><div>' + esc(fmtDate(r.date)) + '</div><small>' + esc(euro(r.total)) + (done ? ' · ✓ in voorraad' : '') + '</small></div><button class="btn ' + (done ? 'ghost ' : '') + 'small" type="button">' + (done ? 'Bekijk' : 'Naar voorraad') + '</button></li>';
-  }).join('') : '<li class="empty">Geen bonnetjes gevonden.</li>';
+    return '<li data-id="' + esc(r.id) + '"><div class="ph">🧾</div><div class="n"><div>' + esc(fmtDate(r.date)) + '</div><small>' + esc(euro(r.total)) + (done ? ' · ✓ in voorraad' : '') + '</small></div><button class="btn ' + (done ? 'ghost ' : '') + 'small" type="button">' + 'Bekijk' + '</button></li>';
+  }).join('') : '<li class="empty">Geen bonnetjes gevonden. Scan je Bonuskaart bij de kassa, dan komen ze in je AH-account.</li>';
 }
-$('loadReceipts').onclick = loadReceipts;
+$('loadReceipts').onclick = () => loadReceipts();
+$('moreReceipts').onclick = () => loadReceipts(true);
 $('receiptList').onclick = async e => {
   const li = e.target.closest('li[data-id]'); if (!li) return;
   rcId = li.dataset.id; const meta = receiptsCache.find(x => x.id === rcId) || {};
   $('rcTitle').textContent = 'Bon van ' + fmtDate(meta.date);
-  $('rcLines').innerHTML = '<li class="empty">Ophalen…</li>'; $('rcImport').disabled = true;
+  $('rcLines').innerHTML = '<li class="empty">Ophalen…</li>'; $('rcImport').disabled = true; $('rcTotals').innerHTML = '';
   $('receiptDlg').showModal();
+  const opened = rcId;
   const r = await authed('/api/receipts/' + encodeURIComponent(rcId));
+  if (rcId !== opened) return;
   if (!r.ok) { $('rcLines').innerHTML = '<li class="empty">Deze bon ophalen lukte niet.</li>'; return; }
   rcLines = r.data.lines || [];
   const already = S.receipts.includes(rcId);
-  $('rcLines').innerHTML = rcLines.length ? rcLines.map((l, i) => '<li><input type="checkbox" class="check" data-i="' + i + '"' + (already ? '' : ' checked') + '><div class="n"><div>' + esc(l.name) + '</div><small>' + esc(euro(l.amount)) + '</small></div><span class="qty">' + l.quantity + '×</span></li>').join('') : '<li class="empty">Geen producten op deze bon.</li>';
+  $('rcLines').innerHTML = rcLines.length ? rcLines.map((l, i) => '<li><input type="checkbox" class="check" data-i="' + i + '"' + (already ? '' : ' checked') + '>' + (l.product ? thumb(l.product.image) : '') + '<div class="n"><div>' + esc(l.product ? l.product.title : l.name) + '</div><small>' + esc([euro(l.amount), l.product ? 'op de bon: ' + l.name : ''].filter(Boolean).join(' · ')) + '</small></div><span class="qty">' + l.quantity + '×</span></li>').join('') : '<li class="empty">Geen producten op deze bon.</li>';
+  const total = meta.total ?? r.data.total;
+  $('rcTotals').innerHTML = (r.data.discounts || []).map(d => '<div class="rcsum note"><span>' + esc(d.name) + '</span><span>− ' + esc(euro(d.amount)) + '</span></div>').join('') + (total == null ? '' : '<div class="rcsum"><b>Totaal betaald</b><b>' + esc(euro(total)) + '</b></div>');
   $('rcImport').disabled = !rcLines.length;
   $('rcImport').textContent = already ? 'Nogmaals in voorraad zetten' : 'In voorraad zetten';
 };
@@ -667,10 +788,11 @@ $('rcImport').onclick = () => {
   const id = rcId;
   mutate(s => {
     for (const l of picked) {
-      const p = { id: null, title: l.name };
+      // key: ook een oudere regel vinden die alleen de naam van de bon had, en die aan het AH-product koppelen.
+      const p = l.product ? { ...l.product, key: keyOf({ title: l.name }) } : { id: null, title: l.name };
       const hit = invFind(s, p);
-      if (hit) { hit.qty += l.quantity; hit.u = Date.now(); }
-      else { const k = keyOf(p); s.inv[k] = { key: k, id: null, title: l.name, image: '', qty: l.quantity, store: 'ah', u: Date.now() }; }
+      if (hit) { hit.qty += l.quantity; hit.u = Date.now(); if (!hit.id && p.id) { hit.id = p.id; hit.title = p.title; } if (!hit.image) hit.image = safeImg(p.image); }
+      else { const k = keyOf(p); s.inv[k] = { key: k, id: p.id, title: p.title, image: safeImg(p.image), qty: l.quantity, store: 'ah', u: Date.now() }; }
     }
     if (!s.receipts.includes(id)) s.receipts.push(id);
     s.receipts = s.receipts.slice(-200);
